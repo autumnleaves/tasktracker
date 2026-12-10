@@ -239,13 +239,7 @@ export function CardPanel(props: Props) {
                 onChange={(e) => set("description", e.target.value)}
               />
             ) : (
-              <div
-                className="description-view"
-                title="Click to edit"
-                onClick={(e) => {
-                  if (!(e.target as HTMLElement).closest("a, input")) setEditingDescription(true);
-                }}
-              >
+              <div className="description-view">
                 <MarkdownView
                   source={draft.description}
                   onToggleTask={(i) => set("description", toggleChecklistItem(draft.description, i))}

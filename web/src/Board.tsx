@@ -41,11 +41,13 @@ interface Props {
   /** A card was dropped: `visibleOrder` is the target column's shown cards, with it in place. */
   onMove: (id: number, status: Status, visibleOrder: number[]) => void;
   onQuickAdd: (status: Status, title: string) => Promise<void>;
+  /** Moves every Done card to Archived. */
+  onArchiveDone: () => void;
 }
 
 const COLUMN_PREFIX = "column:";
 
-export function Board({ columns, lanes, totals, labels, projects, filtering, onOpen, onMove, onQuickAdd }: Props) {
+export function Board({ columns, lanes, totals, labels, projects, filtering, onOpen, onMove, onQuickAdd, onArchiveDone }: Props) {
   const cards = new Map(Object.values(lanes).flat().map((c) => [c.id, c]));
   const fromProps = Object.fromEntries(
     columns.map((col) => [col.id, lanes[col.id].map((c) => c.id)]),
@@ -152,6 +154,7 @@ export function Board({ columns, lanes, totals, labels, projects, filtering, onO
             dragging={activeId !== null}
             onOpen={open}
             onQuickAdd={onQuickAdd}
+            onArchiveDone={onArchiveDone}
           />
         ))}
       </div>
@@ -173,9 +176,15 @@ interface LaneProps {
   dragging: boolean;
   onOpen: (id: number) => void;
   onQuickAdd: (status: Status, title: string) => Promise<void>;
+  onArchiveDone: () => void;
 }
 
-function Lane({ column, ids, cards, labels, projects, total, filtering, dragging, onOpen, onQuickAdd }: LaneProps) {
+const EMPTY_TEXT: Partial<Record<Status, string>> = {
+  done: "Finished cards land here",
+  archived: "Archived cards land here",
+};
+
+function Lane({ column, ids, cards, labels, projects, total, filtering, dragging, onOpen, onQuickAdd, onArchiveDone }: LaneProps) {
   const { setNodeRef, isOver } = useDroppable({ id: COLUMN_PREFIX + column.id });
   const count = filtering && ids.length !== total ? `${ids.length} of ${total}` : `${total}`;
 
@@ -194,11 +203,19 @@ function Lane({ column, ids, cards, labels, projects, total, filtering, dragging
         </SortableContext>
         {ids.length === 0 && (
           <p className="lane-empty">
-            {dragging ? "Drop here" : filtering && total > 0 ? "No matching cards" : column.id === "done" ? "Finished cards land here" : "Nothing here"}
+            {dragging ? "Drop here" : filtering && total > 0 ? "No matching cards" : (EMPTY_TEXT[column.id] ?? "Nothing here")}
           </p>
         )}
       </div>
-      {column.id !== "done" && <QuickAdd onAdd={(title) => onQuickAdd(column.id, title)} />}
+      {column.id === "done" ? (
+        total > 0 && (
+          <button type="button" className="lane-foot-action" onClick={onArchiveDone}>
+            Archive all {total}
+          </button>
+        )
+      ) : (
+        column.id !== "archived" && <QuickAdd onAdd={(title) => onQuickAdd(column.id, title)} />
+      )}
     </section>
   );
 }

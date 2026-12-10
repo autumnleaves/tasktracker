@@ -71,6 +71,29 @@ public sealed class AgentApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Archived_cards_are_left_out_of_listings_unless_asked_for()
+    {
+        var live = await _app.Create(new { title = "Live", status = "todo", project = "Homelab" });
+        var done = await _app.Create(new { title = "Finished", status = "done", project = "Homelab" });
+        var old = await _app.Create(new { title = "Finished long ago", status = "done", project = "Homelab" });
+        Assert.Equal(CardStatus.Archived, (await PatchOk(old.Id, """{"status":"archived"}""")).Status);
+
+        Assert.Equal(new[] { live.Id, done.Id }, (await List("?project=homelab")).Select(x => x.Id));
+        Assert.Equal(new[] { live.Id, done.Id, old.Id }, (await List("?project=homelab&includeArchived=true")).Select(x => x.Id));
+        Assert.Equal(new[] { old.Id }, (await List("?status=archived")).Select(x => x.Id));
+        Assert.Equal(new[] { old.Id }, (await List("?q=long+ago&includeArchived=true")).Select(x => x.Id));
+        Assert.Empty(await List("?q=long+ago"));
+
+        var archived = await _client.PostAsync("/api/cards/archive-done", null);
+        Assert.Equal(new[] { done.Id }, (await archived.Content.ReadFromJsonAsync<List<Card>>(TestApp.Json))!.Select(x => x.Id));
+        Assert.Equal(new[] { live.Id }, (await List("")).Select(x => x.Id));
+        Assert.Equal(new[] { done.Id, old.Id }, (await List("?status=archived")).Select(x => x.Id));
+
+        Assert.Equal(CardStatus.Todo, (await PatchOk(old.Id, """{"status":"todo"}""")).Status);
+        Assert.Equal(new[] { live.Id, old.Id }, (await List("")).Select(x => x.Id));
+    }
+
+    [Fact]
     public async Task Cards_can_be_made_with_a_project_name_which_is_created_when_new()
     {
         var existing = await _app.CreateProject("Homelab", "#2f8f6b");
@@ -269,6 +292,8 @@ public sealed class AgentApiTests : IDisposable
         Assert.Contains("\"/api/cards/{id}\"", json);
         Assert.Contains("patch", json);
         Assert.Contains("\"/api/projects/{id}\"", json);
+        Assert.Contains("\"/api/cards/archive-done\"", json);
+        Assert.Contains("includeArchived", json);
     }
 
     private sealed record ValidationProblem(Dictionary<string, string[]> Errors);

@@ -14,7 +14,7 @@ public static partial class BoardApi
     public const int MaxLabelName = 40;
     public const int MaxProjectName = 60;
 
-    private const string StatusHint = "Use backlog, todo, in_progress, in_review or done.";
+    private const string StatusHint = "Use backlog, todo, in_progress, in_review, done or archived.";
 
     public static RouteGroupBuilder MapBoardApi(this RouteGroupBuilder api)
     {
@@ -31,13 +31,20 @@ public static partial class BoardApi
             .WithDescription(
                 "Cards in board order (column, then position). All filters are optional and combine: status " +
                 "(repeatable), label (a name; repeatable, all must match), project (a name; repeatable, any can " +
-                "match), priority (repeatable), q (text in the title or description, or #<number>), and " +
-                "includeDone=false to leave out Done.");
+                "match), priority (repeatable), q (text in the title or description, or #<number>), " +
+                "includeDone=false to leave out Done, and includeArchived=true to include Archived, which is " +
+                "left out unless asked for here or with status=archived.");
         api.MapPost("/cards", CreateCard)
             .WithSummary("Make a card")
             .WithDescription(
                 "At the bottom of its column. title is required. labels takes names (made if new); labelIds takes " +
                 "ids. project takes a project's name (made if new), projectId its id; send one or neither.");
+        api.MapPost("/cards/archive-done", (BoardStore store) => store.ArchiveDone())
+            .WithSummary("Archive every Done card")
+            .WithDescription(
+                "Moves all the cards in Done to the top of Archived, in their order, keeping completedAt. " +
+                "Returns the cards it moved (none if Done was empty). A card comes back out of Archived " +
+                "through a move or a PATCH of its status.");
         api.MapGet("/cards/{id:long}", (long id, BoardStore store) =>
             store.GetCard(id) is { } card ? Results.Ok(card) : Results.NotFound());
         api.MapPut("/cards/{id:long}", UpdateCard)
@@ -98,7 +105,8 @@ public static partial class BoardApi
         [FromQuery(Name = "project")] string[]? projects,
         [FromQuery(Name = "priority")] string[]? priorities,
         [FromQuery] string? q,
-        [FromQuery] bool? includeDone)
+        [FromQuery] bool? includeDone,
+        [FromQuery] bool? includeArchived)
     {
         var errors = new Errors();
         var status = (statuses ?? []).Select(code => Codes.TryParseStatus(code, out var st) ? st : (CardStatus?)null).ToArray();
@@ -112,6 +120,7 @@ public static partial class BoardApi
         var cards = store.GetBoard().Cards.Where(c =>
             (status.Length == 0 || status.Contains(c.Status)) &&
             (includeDone != false || c.Status != CardStatus.Done) &&
+            (c.Status != CardStatus.Archived || includeArchived == true || status.Contains(CardStatus.Archived)) &&
             (label is not { Length: > 0 } || label.All(l => c.Labels.Contains(l, StringComparer.OrdinalIgnoreCase))) &&
             (projects is not { Length: > 0 } || (c.Project is { } p && projects.Contains(p, StringComparer.OrdinalIgnoreCase))) &&
             (priority.Length == 0 || priority.Contains(c.Priority)) &&

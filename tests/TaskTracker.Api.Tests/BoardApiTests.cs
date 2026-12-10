@@ -26,13 +26,14 @@ public sealed class BoardApiTests : IDisposable
     }
 
     [Fact]
-    public async Task An_empty_board_has_the_five_columns()
+    public async Task An_empty_board_has_the_six_columns()
     {
         var board = await _app.Board();
         Assert.Equal(
-            new[] { CardStatus.Backlog, CardStatus.Todo, CardStatus.InProgress, CardStatus.InReview, CardStatus.Done },
+            new[] { CardStatus.Backlog, CardStatus.Todo, CardStatus.InProgress, CardStatus.InReview, CardStatus.Done, CardStatus.Archived },
             board.Columns.Select(c => c.Id));
         Assert.Equal("In review", board.Columns[3].Name);
+        Assert.Equal("Archived", board.Columns[5].Name);
         Assert.Empty(board.Cards);
     }
 
@@ -137,6 +138,47 @@ public sealed class BoardApiTests : IDisposable
         var reopened = await _app.Move(done.Id, "in_review");
         Assert.Null(reopened.CompletedAt);
         Assert.Equal(new long[] { reviewing.Id, done.Id }, await _app.ColumnOrder(CardStatus.InReview));
+    }
+
+    [Fact]
+    public async Task Archiving_done_moves_every_done_card_to_the_top_of_archived()
+    {
+        var older = await _app.Create(new { title = "Archived before", status = "done" });
+        await _app.Move(older.Id, "archived");
+        var first = await _app.Create(new { title = "Shipped", status = "done" });
+        var second = await _app.Create(new { title = "Also shipped", status = "done" });
+        var working = await _app.Create(new { title = "Working", status = "in_progress" });
+
+        var response = await _client.PostAsync("/api/cards/archive-done", null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var archived = (await response.Content.ReadFromJsonAsync<List<Card>>(TestApp.Json))!;
+
+        Assert.Equal(new[] { first.Id, second.Id }, archived.Select(c => c.Id));
+        Assert.All(archived, c => Assert.Equal(CardStatus.Archived, c.Status));
+        Assert.Equal(first.CompletedAt, archived[0].CompletedAt);
+        Assert.Empty(await _app.ColumnOrder(CardStatus.Done));
+        Assert.Equal(new long[] { first.Id, second.Id, older.Id }, await _app.ColumnOrder(CardStatus.Archived));
+        Assert.Equal(new long[] { working.Id }, await _app.ColumnOrder(CardStatus.InProgress));
+
+        var again = await _client.PostAsync("/api/cards/archive-done", null);
+        Assert.Empty((await again.Content.ReadFromJsonAsync<List<Card>>(TestApp.Json))!);
+    }
+
+    [Fact]
+    public async Task Archived_keeps_the_completion_time_and_leaving_it_for_a_live_column_clears_it()
+    {
+        var card = await _app.Create(new { title = "Shipped", status = "done" });
+        var archived = await _app.Move(card.Id, "archived");
+        Assert.Equal(card.CompletedAt, archived.CompletedAt);
+        Assert.Contains("\"status\":\"archived\"", await _client.GetStringAsync($"/api/cards/{card.Id}"));
+
+        Assert.Equal(card.CompletedAt, (await _app.Move(card.Id, "done")).CompletedAt);
+        await _app.Move(card.Id, "archived");
+        Assert.Null((await _app.Move(card.Id, "todo")).CompletedAt);
+
+        // Archiving an unfinished card doesn't make it finished.
+        Assert.Null((await _app.Move(card.Id, "archived")).CompletedAt);
+        Assert.NotNull((await _app.Move(card.Id, "done")).CompletedAt);
     }
 
     [Fact]

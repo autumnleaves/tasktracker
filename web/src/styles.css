@@ -28,6 +28,7 @@
   --c-in_progress: #e0820a;
   --c-in_review: #c2417f;
   --c-done: #2f9e63;
+  --c-archived: #8a8378;
   --rule: var(--p-medium);
 
   --font: "Recursive Variable", system-ui, sans-serif;
@@ -74,6 +75,7 @@
     --c-in_progress: #f2a33a;
     --c-in_review: #e77aac;
     --c-done: #56c08a;
+    --c-archived: #a39c91;
     color-scheme: dark;
   }
 }
@@ -303,7 +305,8 @@ textarea {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(230px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(230px, 1fr);
   gap: 14px;
   padding: 4px 20px 20px;
   overflow-x: auto;
@@ -340,6 +343,10 @@ textarea {
 
 .lane-done {
   --lane: var(--c-done);
+}
+
+.lane-archived {
+  --lane: var(--c-archived);
 }
 
 .lane.over {
@@ -398,13 +405,20 @@ textarea {
   opacity: 0.78;
 }
 
-.quick-add-open {
+.lane-archived .card-tile {
+  opacity: 0.6;
+}
+
+/* "+ Add a card" under a column; "Archive all" under Done. */
+.quick-add-open,
+.lane-foot-action {
   margin: 0 10px 10px;
   text-align: left;
   color: var(--ink-soft);
 }
 
-.quick-add-open:hover {
+.quick-add-open:hover,
+.lane-foot-action:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: var(--ink);
 }
@@ -783,14 +797,9 @@ textarea {
 }
 
 .description-view {
-  cursor: text;
   border-radius: 6px;
   padding: 2px 8px;
   margin: 0 -8px;
-}
-
-.description-view:hover {
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
 .markdown {
@@ -1084,7 +1093,7 @@ textarea {
     flex: none;
   }
   .board {
-    grid-template-columns: repeat(5, 85vw);
+    grid-auto-columns: 85vw;
     scroll-snap-type: x mandatory;
     padding: 4px 12px 12px;
     gap: 10px;

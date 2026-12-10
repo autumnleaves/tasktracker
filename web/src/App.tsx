@@ -22,6 +22,9 @@ function cardFromUrl(): number | null {
   return value && /^\d+$/.test(value) ? Number(value) : null;
 }
 
+// Whether the Archived column shows, remembered on this device.
+const SHOW_ARCHIVE_KEY = "tasktracker.showArchive";
+
 function setCardInUrl(id: number | null) {
   const url = new URL(window.location.href);
   if (id === null) url.searchParams.delete("card");
@@ -42,6 +45,7 @@ export function App() {
   const [labelFilter, setLabelFilter] = useState<number[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<Priority[]>([]);
   const [projectFilter, setProjectFilter] = useState<ProjectSelection>([]);
+  const [showArchive, setShowArchive] = useState(() => localStorage.getItem(SHOW_ARCHIVE_KEY) === "1");
   const search = useRef<HTMLInputElement>(null);
 
   const toast = useCallback((text: string) => {
@@ -68,6 +72,11 @@ export function App() {
   }, [refresh]);
 
   useEffect(() => setCardInUrl(panel?.kind === "edit" ? panel.id : null), [panel]);
+
+  useEffect(() => {
+    if (showArchive) localStorage.setItem(SHOW_ARCHIVE_KEY, "1");
+    else localStorage.removeItem(SHOW_ARCHIVE_KEY);
+  }, [showArchive]);
 
   // Runs a change, reports a failure, and reloads the board either way so it matches the server.
   const mutate = useCallback(
@@ -182,10 +191,11 @@ export function App() {
     return counts;
   }, [board]);
 
-  // Cards per project; null counts the cards without one.
+  // Cards per project, leaving out archived ones; null counts the cards without one.
   const projectUsage = useMemo(() => {
     const counts = new Map<number | null, number>();
-    for (const c of board?.cards ?? []) counts.set(c.projectId, (counts.get(c.projectId) ?? 0) + 1);
+    for (const c of board?.cards ?? [])
+      if (c.status !== "archived") counts.set(c.projectId, (counts.get(c.projectId) ?? 0) + 1);
     return counts;
   }, [board]);
 
@@ -209,6 +219,14 @@ export function App() {
   }
 
   const openCard = panel?.kind === "edit" ? board.cards.find((c) => c.id === panel.id) : undefined;
+  const shownColumns = showArchive ? board.columns : board.columns.filter((col) => col.id !== "archived");
+
+  const archiveDone = async () => {
+    const done = board.cards.filter((c) => c.status === "done").map((c) => c.id);
+    setBoard({ ...board, cards: board.cards.map((c) => (done.includes(c.id) ? { ...c, status: "archived" } : c)) });
+    const archived = await mutate(() => api.archiveDone());
+    if (archived) toast(`Archived ${archived.length} ${archived.length === 1 ? "card" : "cards"}.`);
+  };
   const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
   return (
@@ -279,6 +297,9 @@ export function App() {
           )}
         </div>
         <div className="topbar-actions">
+          <button type="button" className="quiet" aria-pressed={showArchive} onClick={() => setShowArchive(!showArchive)}>
+            {showArchive ? "Hide archive" : "Show archive"}
+          </button>
           <button type="button" className="quiet" onClick={() => setManage("project")}>
             Projects
           </button>
@@ -292,7 +313,7 @@ export function App() {
       </header>
 
       <Board
-        columns={board.columns}
+        columns={shownColumns}
         lanes={lanes}
         totals={totals}
         labels={labelMap}
@@ -300,6 +321,7 @@ export function App() {
         filtering={filtering}
         onOpen={(id) => setPanel({ kind: "edit", id })}
         onMove={onDrop}
+        onArchiveDone={() => void archiveDone()}
         onQuickAdd={async (status, title) => {
           await mutate(() =>
             api.createCard({
