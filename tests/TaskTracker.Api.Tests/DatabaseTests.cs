@@ -44,6 +44,7 @@ public sealed class DatabaseTests
 
             var moved = await app.Move(1, "in_review");
             Assert.Equal(CardStatus.InReview, moved.Status);
+            Assert.Equal(CardStatus.Archived, (await app.Move(1, "archived")).Status);
             // #2 was deleted before the upgrade: its number still isn't reused.
             Assert.Equal(3, (await app.Create(new { title = "Next" })).Id);
             Assert.True(Directory.Exists(Path.Combine(app.Folder, "backups")));

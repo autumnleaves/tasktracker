@@ -120,8 +120,8 @@ public sealed class BoardStore(Database db, TimeProvider time)
 
     /// <summary>
     /// Puts a card at <paramref name="index"/> in <paramref name="status"/>'s column (the bottom when
-    /// null or past the end) and renumbers that column. Moving into Done sets the completion time;
-    /// moving out clears it.
+    /// null or past the end) and renumbers that column. Moving into Done sets the completion time
+    /// (unless it has one, coming back from Archived); Archived keeps it; any other column clears it.
     /// </summary>
     public Card? MoveCard(long id, CardStatus status, int? index)
     {
@@ -145,14 +145,42 @@ public sealed class BoardStore(Database db, TimeProvider time)
             c.Execute(
                 """
                 UPDATE cards
-                SET status = @status, updated_at = @now, completed_at = CASE WHEN @done THEN @now ELSE NULL END
+                SET status = @status, updated_at = @now, completed_at = CASE
+                    WHEN @status = 'done' THEN COALESCE(completed_at, @now)
+                    WHEN @status = 'archived' THEN completed_at
+                    ELSE NULL END
                 WHERE id = @id
                 """,
-                new { id, status = status.Code(), now, done = status == CardStatus.Done },
+                new { id, status = status.Code(), now },
                 tx);
         }
         tx.Commit();
         return Load(c, id);
+    }
+
+    /// <summary>
+    /// Moves every Done card to the top of Archived, keeping their order and completion times.
+    /// Returns them, in their new order.
+    /// </summary>
+    public IReadOnlyList<Card> ArchiveDone()
+    {
+        using var c = db.Open();
+        using var tx = c.BeginTransaction();
+        var done = c.Query<long>(
+            "SELECT id FROM cards WHERE status = 'done' ORDER BY position, id", transaction: tx).ToList();
+        if (done.Count == 0) return [];
+        var archived = c.Query<long>(
+            "SELECT id FROM cards WHERE status = 'archived' ORDER BY position, id", transaction: tx);
+        c.Execute(
+            "UPDATE cards SET position = @position WHERE id = @id",
+            done.Concat(archived).Select((cardId, i) => new { id = cardId, position = i + 1L }),
+            tx);
+        c.Execute(
+            "UPDATE cards SET status = 'archived', updated_at = @now WHERE id IN @done",
+            new { done, now = Now() },
+            tx);
+        tx.Commit();
+        return [.. LoadCards(c, "WHERE id IN @done", new { done }).OrderBy(card => card.Position)];
     }
 
     public bool DeleteCard(long id)

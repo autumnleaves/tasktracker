@@ -1,8 +1,9 @@
 namespace TaskTracker.Api.Board;
 
 // In JSON (and in the database) these are snake_case: "backlog", "todo", "in_progress", "in_review",
-// "done". In board order: cards sort by this.
-public enum CardStatus { Backlog, Todo, InProgress, InReview, Done }
+// "done", "archived". In board order: cards sort by this. Archived holds finished cards put out of
+// the way: the web app hides its column unless asked, and GET /api/cards leaves it out.
+public enum CardStatus { Backlog, Todo, InProgress, InReview, Done, Archived }
 
 public enum Priority { Low, Medium, High, Urgent }
 
@@ -84,6 +85,7 @@ public static class BoardColumns
         new(CardStatus.InProgress, "In progress"),
         new(CardStatus.InReview, "In review"),
         new(CardStatus.Done, "Done"),
+        new(CardStatus.Archived, "Archived"),
     ];
 }
 
@@ -97,6 +99,7 @@ internal static class Codes
         [CardStatus.InProgress] = "in_progress",
         [CardStatus.InReview] = "in_review",
         [CardStatus.Done] = "done",
+        [CardStatus.Archived] = "archived",
     };
 
     private static readonly Dictionary<Priority, string> PriorityCodes = new()

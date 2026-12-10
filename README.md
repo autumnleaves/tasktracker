@@ -1,6 +1,6 @@
 # tasktracker
 
-Tom's own task board, like a one-person Jira: cards in five columns (Backlog, To do, In progress, In review, Done), dragged between them. Cards have a title, a Markdown description (with `- [ ]` checklists you can tick on the card), a priority, a due date, labels, and a project: the bigger piece of work they're part of. One small container on `cargoship`, deployed by GitHub Actions on every push to `main` with [pie-delivery](https://github.com/autumnleaves/pie-delivery)'s Compose action. The rest of the homelab is described in [homelab-config](https://github.com/autumnleaves/homelab-config/blob/main/README.md).
+Tom's own task board, like a one-person Jira: cards in five columns (Backlog, To do, In progress, In review, Done), dragged between them, plus an Archived column, hidden until asked for, where finished cards go to be out of the way. Cards have a title, a Markdown description (with `- [ ]` checklists you can tick on the card), a priority, a due date, labels, and a project: the bigger piece of work they're part of. One small container on `cargoship`, deployed by GitHub Actions on every push to `main` with [pie-delivery](https://github.com/autumnleaves/pie-delivery)'s Compose action. The rest of the homelab is described in [homelab-config](https://github.com/autumnleaves/homelab-config/blob/main/README.md).
 
 At [`https://tasktracker.autumnleaves.net`](https://tasktracker.autumnleaves.net), through a Cloudflare Tunnel, with a basic-auth login (the browser asks about once a month; Claude sends it). At home and on the tailnet it's also at `http://cargoship:5280` (`http://192.168.1.11:5280`), with no login.
 
@@ -17,7 +17,8 @@ At [`https://tasktracker.autumnleaves.net`](https://tasktracker.autumnleaves.net
 
 - **Add a card:** "+ Add a card" under a column (Enter adds it and leaves the box open for the next), or **New card** (shortcut **C**) for the full editor.
 - **Move a card:** drag it, or change its column in the editor. With the keyboard: Tab to a card, Space to pick it up, arrows to move, Space to drop, Esc to cancel.
-- **Edit a card:** click it (or Enter). Changes save as you type. The address gets `?card=<number>`, so a card can be bookmarked or linked.
+- **Edit a card:** click it (or Enter). Changes save as you type. The address gets `?card=<number>`, so a card can be bookmarked or linked. A description shows as formatted Markdown; **Edit** switches it to the text (an empty one starts there).
+- **Archive:** **Archive all** under Done moves every Done card to Archived. **Show archive** shows that column (remembered on the device), to drag cards back or archive one by hand. Archived cards don't count in the project filter's or the Projects list's numbers.
 - **Find cards:** search (shortcut **/**) matches titles, descriptions and `#<number>`; the project filter (tick one or more projects, or "No project") and the priority and label chips filter the board. Dragging while filtered places the card next to the visible card it lands by.
 - **Projects:** each card belongs to at most one, shown by its number. Pick or make one in the card's editor, or manage them (rename, recolour, delete) under **Projects**. While the board is filtered to a single project, new cards start in it. Deleting a project keeps its cards, without one.
 - **Labels:** made on the fly from a card's label picker, or managed (renamed, recoloured, deleted) under **Labels**.
@@ -36,17 +37,18 @@ At [`https://tasktracker.autumnleaves.net`](https://tasktracker.autumnleaves.net
 
 ## API
 
-JSON under `/api`. Statuses are `backlog`, `todo`, `in_progress`, `in_review`, `done`; priorities `low`, `medium`, `high`, `urgent`; due dates `yyyy-MM-dd`. Validation errors are `400` problem details with an `errors` object per field.
+JSON under `/api`. Statuses are `backlog`, `todo`, `in_progress`, `in_review`, `done`, `archived`; priorities `low`, `medium`, `high`, `urgent`; due dates `yyyy-MM-dd`. Validation errors are `400` problem details with an `errors` object per field.
 
 | Method and path | What |
 | --- | --- |
 | `GET /api/health` | `200` when the database answers |
 | `GET /api/board` | Columns, every card (by column, then position) and labels |
-| `GET /api/cards` | Cards in board order, filtered: `status`, `label` (a name; all must match), `project` (a name; any can match), `priority` (each repeatable), `q` (text, or `#<number>`), `includeDone=false` |
+| `GET /api/cards` | Cards in board order, filtered: `status`, `label` (a name; all must match), `project` (a name; any can match), `priority` (each repeatable), `q` (text, or `#<number>`), `includeDone=false`. Archived cards only with `includeArchived=true` or `status=archived` |
+| `POST /api/cards/archive-done` | Moves every Done card to the top of Archived, keeping `completedAt`; returns the cards moved |
 | `POST /api/cards` | New card at the bottom of its column. `title` required; `description`, `status` (default `backlog`), `priority` (default `medium`), `dueDate`, `labels` (names, made if new) or `labelIds`, `project` (a name, made if new) or `projectId` optional |
 | `GET`, `PUT`, `DELETE /api/cards/{id}` | One card. `PUT` replaces the editable fields (`title`, `description`, `priority`, `dueDate`, `labelIds`, `projectId`) |
 | `PATCH /api/cards/{id}` | Changes only the fields sent: those, plus `labels` (names), `project` (a name), `status` (to the bottom of that column) and `index`. `"dueDate": null` and `"project": null` clear them; unknown fields are a `400` |
-| `POST /api/cards/{id}/move` | `{ "status": "...", "index": n }`: to position `n` (0 is the top) in that column, the bottom if `index` is left out. Into Done sets `completedAt`; out of Done clears it |
+| `POST /api/cards/{id}/move` | `{ "status": "...", "index": n }`: to position `n` (0 is the top) in that column, the bottom if `index` is left out. Into Done sets `completedAt` (unless it has one, from Archived); Archived keeps it; any other column clears it |
 | `GET`, `POST /api/labels`, `PUT`, `DELETE /api/labels/{id}` | Labels: `name` (unique, ignoring case) and `color` (`#rrggbb`). Deleting one takes it off its cards |
 | `GET`, `POST /api/projects`, `PUT`, `DELETE /api/projects/{id}` | Projects, the same shape as labels, but a card has at most one. Deleting one leaves its cards without a project |
 | `GET`, `POST /api/cards/{id}/comments`, `DELETE /api/comments/{id}` | Comments, oldest first: `body`, and `author` (default `Tom`; Claude signs as `Claude`) |

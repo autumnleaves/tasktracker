@@ -1,10 +1,10 @@
 // The task tracker API (src/TaskTracker.Api). Always same-origin under /api: the API serves this
 // app in production, and Vite's dev server proxies /api to it in development.
 
-export type Status = "backlog" | "todo" | "in_progress" | "in_review" | "done";
+export type Status = "backlog" | "todo" | "in_progress" | "in_review" | "done" | "archived";
 export type Priority = "low" | "medium" | "high" | "urgent";
 
-export const STATUSES: Status[] = ["backlog", "todo", "in_progress", "in_review", "done"];
+export const STATUSES: Status[] = ["backlog", "todo", "in_progress", "in_review", "done", "archived"];
 export const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low"];
 export const PRIORITY_NAMES: Record<Priority, string> = {
   urgent: "Urgent",
@@ -128,6 +128,8 @@ export const api = {
   moveCard: (id: number, status: Status, index?: number) =>
     request<Card>("POST", `/cards/${id}/move`, { status, index }),
   deleteCard: (id: number) => request<void>("DELETE", `/cards/${id}`),
+  /** Moves every Done card to the top of Archived; resolves to the cards moved. */
+  archiveDone: () => request<Card[]>("POST", "/cards/archive-done"),
   createLabel: (name: string, color: string) => request<Label>("POST", "/labels", { name, color }),
   updateLabel: (id: number, name: string, color: string) =>
     request<Label>("PUT", `/labels/${id}`, { name, color }),
